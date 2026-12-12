@@ -1,0 +1,7 @@
+artifacts/
+notebooks/
+tests/
+scripts/
+*.ps1
+.pytest_cache/
+__pycache__/

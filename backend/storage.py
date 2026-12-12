@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import sqlite3
 import threading
@@ -9,9 +10,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from backend.config import DB_PATH
+from backend.config import DB_PATH, LOCAL_DATA_DIR
 
 _DB_LOCK = threading.RLock()
+_SEEDED_PATHS: set[Path] = set()
 
 
 def _connect(db_path: Path = DB_PATH) -> sqlite3.Connection:
@@ -121,6 +123,42 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 );
                 """
             )
+    seed_precomputed_datasets(db_path)
+
+
+def seed_precomputed_datasets(db_path: Path = DB_PATH) -> None:
+    """Seed SQLite from precomputed gzipped snapshots when datasets are missing."""
+    resolved = db_path.resolve()
+    if resolved in _SEEDED_PATHS:
+        return
+    with _DB_LOCK:
+        if resolved in _SEEDED_PATHS:
+            return
+        _SEEDED_PATHS.add(resolved)
+        with _connect(db_path) as conn:
+            existing = {
+                r["dataset_id"]
+                for r in conn.execute("SELECT dataset_id FROM datasets").fetchall()
+            }
+        for ds_id in ("full", "sample"):
+            if ds_id in existing:
+                continue
+            snap = LOCAL_DATA_DIR / f"precomputed_{ds_id}.json.gz"
+            if not snap.exists():
+                continue
+            with gzip.open(snap, "rt", encoding="utf-8") as fh:
+                payload = json.load(fh)
+            save_analytics(payload["dataset_id"], payload["label"], payload["analytics"], db_path=db_path)
+            bench = payload.get("benchmark")
+            if bench:
+                save_benchmark(
+                    payload["dataset_id"],
+                    bench["top_k"],
+                    bench["spark"],
+                    bench["baseline"],
+                    bench["parity"],
+                    db_path=db_path,
+                )
 
 
 def save_analytics(

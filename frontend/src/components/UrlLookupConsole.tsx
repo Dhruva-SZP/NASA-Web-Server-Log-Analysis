@@ -27,6 +27,7 @@ import { formatBytes } from "./OverviewCards";
 interface Props {
   datasetId: string;
   defaultUrls: string[];
+  pysparkAvailable: boolean;
 }
 
 const PRESETS: Record<string, string[]> = {
@@ -54,7 +55,7 @@ const PRESETS: Record<string, string[]> = {
   ],
 };
 
-export function UrlLookupConsole({ datasetId, defaultUrls }: Props) {
+export function UrlLookupConsole({ datasetId, defaultUrls, pysparkAvailable }: Props) {
   const [singleQuery, setSingleQuery] = useState("/images/NASA-logosmall.gif");
   const [suggestions, setSuggestions] = useState<UrlSuggestion[]>([]);
   const [showSuggest, setShowSuggest] = useState(false);
@@ -244,10 +245,15 @@ export function UrlLookupConsole({ datasetId, defaultUrls }: Props) {
               <button
                 type="button"
                 className={`chip ${mode === "pyspark_live" ? "active" : ""}`}
+                disabled={!pysparkAvailable}
                 onClick={() => setMode("pyspark_live")}
-                title="Execute real PySpark RDD url_counts.lookup() in SparkSession"
+                title={
+                  pysparkAvailable
+                    ? "Execute real PySpark RDD url_counts.lookup() in SparkSession"
+                    : "Live PySpark JVM requires local/Docker Spark runtime; serverless uses Indexed Spark"
+                }
               >
-                Live PySpark RDD lookup()
+                {pysparkAvailable ? "Live PySpark RDD lookup()" : "Live Spark (Local/Docker only)"}
               </button>
             </div>
           </div>

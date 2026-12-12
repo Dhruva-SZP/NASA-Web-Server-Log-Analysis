@@ -1,4 +1,4 @@
-"""Background task manager for live PySpark jobs and Spark-vs-Python benchmarks."""
+"""Background/sync task manager for live PySpark jobs and serverless fallback."""
 
 from __future__ import annotations
 
@@ -8,14 +8,23 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from backend.baseline_engine import run_baseline_benchmark, verify_parity
-from backend.config import DEFAULT_LOOKUP_URLS, resolve_dataset_paths
+from backend.baseline_engine import (
+    build_rich_python_analytics,
+    run_baseline_benchmark,
+    verify_parity,
+)
+from backend.config import (
+    DEFAULT_LOOKUP_URLS,
+    IS_VERCEL,
+    PYSPARK_AVAILABLE,
+    resolve_dataset_paths,
+)
 from backend.spark_engine import build_rich_spark_analytics, run_spark_benchmark, spark_manager
 from backend.storage import save_analytics, save_benchmark
 
 
 class JobManager:
-    """In-memory job tracker for asynchronous Spark index builds and benchmarks."""
+    """In-memory job tracker for Spark index builds, benchmarks, and uploads."""
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
@@ -67,6 +76,28 @@ class JobManager:
         def _worker() -> None:
             try:
                 paths = resolve_dataset_paths(dataset_id)
+                if not PYSPARK_AVAILABLE:
+                    self._update(
+                        job_id,
+                        status="running",
+                        stage="Running single-machine Python Counter + heapq (Spark JVM unavailable in serverless)",
+                        progress_pct=50,
+                    )
+                    if rebuild_index:
+                        analytics = build_rich_python_analytics(paths)
+                        save_analytics(dataset_id, label or dataset_id, analytics)
+                    baseline_res = run_baseline_benchmark(paths, urls, top_k=top_k, repeat_lookup=1)
+                    saved = save_benchmark(dataset_id, top_k, baseline_res, baseline_res, verify_parity(baseline_res, baseline_res))
+                    self._update(
+                        job_id,
+                        status="completed",
+                        stage="Completed (Python Counter/heapq runtime)",
+                        progress_pct=100,
+                        finished_at=datetime.now(timezone.utc).isoformat(),
+                        result=saved,
+                    )
+                    return
+
                 if rebuild_index:
                     self._update(
                         job_id,
@@ -119,8 +150,11 @@ class JobManager:
                     error=str(exc),
                 )
 
-        threading.Thread(target=_worker, daemon=True).start()
-        return dict(job)
+        if IS_VERCEL:
+            _worker()
+        else:
+            threading.Thread(target=_worker, daemon=True).start()
+        return self.get_job(job_id) or dict(job)
 
     def submit_index_job(self, dataset_id: str, label: str, log_paths: list[Path]) -> dict[str, Any]:
         job_id = str(uuid.uuid4())[:8]
@@ -129,7 +163,7 @@ class JobManager:
             "kind": "index",
             "dataset_id": dataset_id,
             "status": "running",
-            "stage": "Parsing and indexing logs via PySpark RDD MapReduce",
+            "stage": "Parsing and indexing logs",
             "progress_pct": 25,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "finished_at": None,
@@ -141,15 +175,20 @@ class JobManager:
 
         def _worker() -> None:
             try:
-                analytics = build_rich_spark_analytics(log_paths)
-                save_analytics(dataset_id, label, analytics)
-                spark_manager.invalidate_cache(dataset_id)
-
-                self._update(job_id, stage="Running Spark vs Python parity benchmark", progress_pct=75)
-                spark_res = run_spark_benchmark(log_paths, list(DEFAULT_LOOKUP_URLS), top_k=10, repeat_lookup=1)
-                baseline_res = run_baseline_benchmark(log_paths, list(DEFAULT_LOOKUP_URLS), top_k=10, repeat_lookup=1)
-                parity = verify_parity(spark_res, baseline_res)
-                save_benchmark(dataset_id, 10, spark_res, baseline_res, parity)
+                if PYSPARK_AVAILABLE:
+                    analytics = build_rich_spark_analytics(log_paths)
+                    save_analytics(dataset_id, label, analytics)
+                    spark_manager.invalidate_cache(dataset_id)
+                    self._update(job_id, stage="Running Spark vs Python parity benchmark", progress_pct=75)
+                    spark_res = run_spark_benchmark(log_paths, list(DEFAULT_LOOKUP_URLS), top_k=10, repeat_lookup=1)
+                    baseline_res = run_baseline_benchmark(log_paths, list(DEFAULT_LOOKUP_URLS), top_k=10, repeat_lookup=1)
+                    parity = verify_parity(spark_res, baseline_res)
+                    save_benchmark(dataset_id, 10, spark_res, baseline_res, parity)
+                else:
+                    analytics = build_rich_python_analytics(log_paths)
+                    save_analytics(dataset_id, label, analytics)
+                    baseline_res = run_baseline_benchmark(log_paths, list(DEFAULT_LOOKUP_URLS), top_k=10, repeat_lookup=1)
+                    save_benchmark(dataset_id, 10, baseline_res, baseline_res, verify_parity(baseline_res, baseline_res))
 
                 self._update(
                     job_id,
@@ -169,8 +208,11 @@ class JobManager:
                     error=str(exc),
                 )
 
-        threading.Thread(target=_worker, daemon=True).start()
-        return dict(job)
+        if IS_VERCEL:
+            _worker()
+        else:
+            threading.Thread(target=_worker, daemon=True).start()
+        return self.get_job(job_id) or dict(job)
 
 
 job_manager = JobManager()

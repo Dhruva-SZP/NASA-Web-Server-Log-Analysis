@@ -27,6 +27,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export async function fetchHealth(): Promise<{
+  status: string;
+  pyspark_available: boolean;
+  is_vercel: boolean;
+}> {
+  return request("/health");
+}
+
 export async function fetchDatasets(): Promise<{
   datasets: DatasetMeta[];
   default_lookup_urls: string[];

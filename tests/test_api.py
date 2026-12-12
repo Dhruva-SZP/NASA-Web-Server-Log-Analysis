@@ -90,3 +90,20 @@ def test_overview_topk_and_inspect_line():
         ins = client.post("/api/inspect-line", json={"line": "bad line"})
         assert ins.status_code == 200
         assert ins.json()["valid"] is False
+
+
+def test_precomputed_seeding_into_fresh_db(tmp_path):
+    from backend.storage import get_dataset_overview, init_db, lookup_urls_indexed
+
+    fresh_db = tmp_path / "vercel_cold_start.db"
+    init_db(fresh_db)
+    ov = get_dataset_overview("full", db_path=fresh_db)
+    assert ov is not None
+    assert ov["summary"]["valid_requests"] == 3461540
+    res = lookup_urls_indexed(
+        "full",
+        ["/images/NASA-logosmall.gif", "/images/this-page-does-not-exist.html"],
+        db_path=fresh_db,
+    )
+    assert res[0]["hits"] == 208798
+    assert res[1]["hits"] == 0

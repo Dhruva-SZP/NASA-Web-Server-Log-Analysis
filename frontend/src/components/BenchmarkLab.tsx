@@ -17,6 +17,7 @@ interface Props {
   datasetId: string;
   datasets: DatasetMeta[];
   latestBenchmark: BenchmarkRecord | null;
+  pysparkAvailable: boolean;
   onDatasetReady: (newDatasetId: string) => void;
 }
 
@@ -24,6 +25,7 @@ export function BenchmarkLab({
   datasetId,
   datasets,
   latestBenchmark,
+  pysparkAvailable,
   onDatasetReady,
 }: Props) {
   const [targetDataset, setTargetDataset] = useState(datasetId);
@@ -169,7 +171,11 @@ export function BenchmarkLab({
             <button
               type="button"
               className="btn btn-spark"
-              disabled={activeJob?.status === "running" || activeJob?.status === "queued"}
+              disabled={
+                activeJob?.status === "running" ||
+                activeJob?.status === "queued" ||
+                (!pysparkAvailable && targetDataset === "full")
+              }
               onClick={triggerBenchmark}
             >
               {activeJob?.status === "running" ? (
@@ -178,12 +184,14 @@ export function BenchmarkLab({
                 </>
               ) : (
                 <>
-                  <Play size={15} /> Run Live Benchmark
+                  <Play size={15} /> {pysparkAvailable ? "Run Live Benchmark" : "Run Python Counter/heapq"}
                 </>
               )}
             </button>
             <span style={{ fontSize: "0.78rem", color: "#64748b" }}>
-              Tip: Sample runs in ~3s; Full 3.46M log runs in ~35–60s.
+              {pysparkAvailable
+                ? "Tip: Sample runs in ~3s; Full 3.46M log runs in ~35–60s."
+                : "Serverless mode displays precomputed PySpark 4.2.1 benchmarks for Full logs; live Python Counter/heapq runs on Sample & Uploads."}
             </span>
           </div>
 

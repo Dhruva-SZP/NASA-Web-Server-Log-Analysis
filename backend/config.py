@@ -1,23 +1,46 @@
-"""Configuration and dataset path resolution."""
+"""Configuration and dataset path resolution (local PySpark + Vercel serverless)."""
 
 from __future__ import annotations
 
 import gzip
+import importlib.util
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOCAL_DATA_DIR = PROJECT_ROOT / "data"
 PARENT_DATA_DIR = PROJECT_ROOT.parent / "data"
-ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
-UPLOADS_DIR = ARTIFACTS_DIR / "uploads"
-DB_PATH = ARTIFACTS_DIR / "nasa_logs.db"
 SAMPLE_LOG_PATH = LOCAL_DATA_DIR / "sample_nasa.log"
 
-ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
-UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-LOCAL_DATA_DIR.mkdir(parents=True, exist_ok=True)
+IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+PYSPARK_AVAILABLE = importlib.util.find_spec("pyspark") is not None
+
+
+def _resolve_runtime_dirs() -> tuple[Path, Path]:
+    """Use project artifacts/ locally when writable, else OS temp dir (Vercel read-only fs)."""
+    local_artifacts = PROJECT_ROOT / "artifacts"
+    if not IS_VERCEL:
+        try:
+            local_artifacts.mkdir(parents=True, exist_ok=True)
+            uploads = local_artifacts / "uploads"
+            uploads.mkdir(parents=True, exist_ok=True)
+            return local_artifacts, uploads
+        except OSError:
+            pass
+    tmp_artifacts = Path(tempfile.gettempdir()) / "nasa_web_log_analysis"
+    tmp_uploads = tmp_artifacts / "uploads"
+    tmp_artifacts.mkdir(parents=True, exist_ok=True)
+    tmp_uploads.mkdir(parents=True, exist_ok=True)
+    return tmp_artifacts, tmp_uploads
+
+
+ARTIFACTS_DIR, UPLOADS_DIR = _resolve_runtime_dirs()
+DB_PATH = ARTIFACTS_DIR / "nasa_logs.db"
+
+if not IS_VERCEL:
+    LOCAL_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 NASA_FILES = {
     "jul95": "NASA_access_log_Jul95",
@@ -34,6 +57,13 @@ DEFAULT_LOOKUP_URLS = [
 ]
 
 
+def _has_raw_nasa_file(filename: str) -> bool:
+    return any(
+        (d / filename).exists() or (d / f"{filename}.gz").exists()
+        for d in (LOCAL_DATA_DIR, PARENT_DATA_DIR)
+    )
+
+
 def _resolve_nasa_file(filename: str) -> Path | None:
     """Resolve an uncompressed NASA log file, decompressing .gz if needed."""
     for base_dir in (LOCAL_DATA_DIR, PARENT_DATA_DIR):
@@ -42,7 +72,7 @@ def _resolve_nasa_file(filename: str) -> Path | None:
             return plain
         gz = base_dir / f"{filename}.gz"
         if gz.exists() and gz.is_file():
-            target = LOCAL_DATA_DIR / filename
+            target = (ARTIFACTS_DIR if IS_VERCEL else LOCAL_DATA_DIR) / filename
             with gzip.open(gz, "rb") as fin, open(target, "wb") as fout:
                 shutil.copyfileobj(fin, fout)
             return target
@@ -73,11 +103,10 @@ def resolve_dataset_paths(dataset_id: str) -> list[Path]:
         aug = _resolve_nasa_file(NASA_FILES["aug95"])
         if jul is None or aug is None:
             raise FileNotFoundError(
-                "Both NASA_access_log_Jul95 and NASA_access_log_Aug95 are required for 'full'."
+                "Raw NASA_access_log_Jul95 and NASA_access_log_Aug95 files are not on this host."
             )
         return [jul, aug]
 
-    # Check custom uploaded file in artifacts/uploads
     custom = UPLOADS_DIR / dataset_id
     if custom.exists() and custom.is_file():
         return [custom]
@@ -86,48 +115,58 @@ def resolve_dataset_paths(dataset_id: str) -> list[Path]:
 
 
 def get_available_datasets() -> list[dict]:
-    """Return metadata about datasets currently available on disk."""
+    """Return metadata about datasets available on disk or via precomputed snapshots."""
     datasets = []
-    jul = _resolve_nasa_file(NASA_FILES["jul95"]) if (
-        any((d / NASA_FILES["jul95"]).exists() or (d / f"{NASA_FILES['jul95']}.gz").exists()
-            for d in (LOCAL_DATA_DIR, PARENT_DATA_DIR))
-    ) else None
-    aug = _resolve_nasa_file(NASA_FILES["aug95"]) if (
-        any((d / NASA_FILES["aug95"]).exists() or (d / f"{NASA_FILES['aug95']}.gz").exists()
-            for d in (LOCAL_DATA_DIR, PARENT_DATA_DIR))
-    ) else None
+    has_jul = _has_raw_nasa_file(NASA_FILES["jul95"])
+    has_aug = _has_raw_nasa_file(NASA_FILES["aug95"])
+    has_precomputed_full = (LOCAL_DATA_DIR / "precomputed_full.json.gz").exists()
 
-    if jul and aug:
+    if (has_jul and has_aug) or has_precomputed_full:
+        size_bytes = None
+        if has_jul and has_aug:
+            jul = _resolve_nasa_file(NASA_FILES["jul95"])
+            aug = _resolve_nasa_file(NASA_FILES["aug95"])
+            if jul and aug:
+                size_bytes = jul.stat().st_size + aug.stat().st_size
         datasets.append({
             "id": "full",
             "label": "NASA Jul + Aug 1995 (Full)",
             "description": "Combined Kennedy Space Center HTTP logs (~3.46M requests, 373 MB)",
-            "size_bytes": jul.stat().st_size + aug.stat().st_size,
+            "size_bytes": size_bytes,
             "available": True,
+            "raw_available": bool(has_jul and has_aug),
         })
-    if jul:
+
+    if has_jul:
+        jul = _resolve_nasa_file(NASA_FILES["jul95"])
         datasets.append({
             "id": "jul95",
             "label": "NASA July 1995",
             "description": "Kennedy Space Center July 1995 log (~1.89M requests)",
-            "size_bytes": jul.stat().st_size,
+            "size_bytes": jul.stat().st_size if jul else None,
             "available": True,
+            "raw_available": True,
         })
-    if aug:
+
+    if has_aug:
+        aug = _resolve_nasa_file(NASA_FILES["aug95"])
         datasets.append({
             "id": "aug95",
             "label": "NASA August 1995",
             "description": "Kennedy Space Center August 1995 log (~1.57M requests)",
-            "size_bytes": aug.stat().st_size,
+            "size_bytes": aug.stat().st_size if aug else None,
             "available": True,
+            "raw_available": True,
         })
+
     if SAMPLE_LOG_PATH.exists():
         datasets.append({
             "id": "sample",
             "label": "Sample NASA Trace",
-            "description": "Representative NASA log sample for instant Spark experiments",
+            "description": "Representative NASA log sample for instant experiments",
             "size_bytes": SAMPLE_LOG_PATH.stat().st_size,
             "available": True,
+            "raw_available": True,
         })
     return datasets
 
@@ -135,6 +174,7 @@ def get_available_datasets() -> list[dict]:
 def configure_spark_env() -> None:
     """Ensure PySpark worker Python matches the current interpreter and binds locally."""
     import sys
+
     os.environ["PYTHONHASHSEED"] = "0"
     os.environ["SPARK_LOCAL_IP"] = "127.0.0.1"
     os.environ["PYSPARK_PYTHON"] = sys.executable

@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from backend.config import configure_spark_env
+from backend.config import PYSPARK_AVAILABLE, configure_spark_env
 from backend.parser import (
     build_raw_check_pattern,
     classify_url_category,
@@ -15,6 +15,14 @@ from backend.parser import (
     parse_line_basic,
     parse_line_rich,
 )
+
+
+def _require_pyspark() -> None:
+    if not PYSPARK_AVAILABLE:
+        raise RuntimeError(
+            "Apache Spark (PySpark) is not installed in this serverless environment. "
+            "Use Indexed Spark mode or run locally / via Docker for live Spark JVM jobs."
+        )
 
 
 def _add_agg6(
@@ -48,6 +56,7 @@ class SparkManager:
         self._cached_url_rdds: dict[str, Any] = {}
 
     def get_spark(self):
+        _require_pyspark()
         with self._lock:
             if self._spark is not None:
                 return self._spark

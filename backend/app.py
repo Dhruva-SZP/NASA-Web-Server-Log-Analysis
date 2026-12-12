@@ -16,7 +16,9 @@ from pydantic import BaseModel, Field
 
 from backend.config import (
     DEFAULT_LOOKUP_URLS,
+    IS_VERCEL,
     PROJECT_ROOT,
+    PYSPARK_AVAILABLE,
     UPLOADS_DIR,
     get_available_datasets,
     resolve_dataset_paths,
@@ -79,9 +81,12 @@ class BenchmarkRequest(BaseModel):
 
 @app.get("/api/health")
 def health() -> dict:
+    init_db()
     indexed = list_indexed_datasets()
     return {
         "status": "ok",
+        "pyspark_available": PYSPARK_AVAILABLE,
+        "is_vercel": IS_VERCEL,
         "indexed_datasets": [d["dataset_id"] for d in indexed],
         "default_lookup_urls": DEFAULT_LOOKUP_URLS,
     }
@@ -89,6 +94,7 @@ def health() -> dict:
 
 @app.get("/api/datasets")
 def datasets() -> dict:
+    init_db()
     available = {d["id"]: d for d in get_available_datasets()}
     indexed = {d["dataset_id"]: d for d in list_indexed_datasets()}
 
@@ -164,6 +170,12 @@ def lookup_urls(payload: LookupRequest) -> dict:
         }
 
     # Live PySpark RDD url_counts.lookup(url) execution
+    if not PYSPARK_AVAILABLE:
+        raise HTTPException(
+            status_code=400,
+            detail="Live PySpark JVM mode requires local Spark + Java 17. On serverless Vercel, use 'Indexed Spark (<5ms)' which queries the precomputed PySpark 4.2.1 index.",
+        )
+
     try:
         paths = resolve_dataset_paths(payload.dataset_id)
     except (FileNotFoundError, ValueError) as exc:

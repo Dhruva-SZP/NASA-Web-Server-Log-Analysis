@@ -67,6 +67,10 @@ nasa-web-log-analysis/
 
 ### 2. Install Python Dependencies
 ```bash
+# Full local PySpark + Jupyter + Test stack:
+pip install -r requirements-spark.txt
+
+# Or lightweight API runtime only (used by Vercel serverless):
 pip install -r requirements.txt
 ```
 

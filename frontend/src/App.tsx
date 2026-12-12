@@ -8,7 +8,7 @@ import {
   TrendingUp,
   Zap,
 } from "lucide-react";
-import { fetchDatasets, fetchOverview, startBenchmarkJob, fetchJob } from "./api";
+import { fetchDatasets, fetchHealth, fetchOverview, startBenchmarkJob, fetchJob } from "./api";
 import { BenchmarkLab } from "./components/BenchmarkLab";
 import { LogInspector } from "./components/LogInspector";
 import { OverviewCards } from "./components/OverviewCards";
@@ -32,6 +32,7 @@ export function App() {
   const [datasetId, setDatasetId] = useState<string>("full");
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("lookup");
+  const [pysparkAvailable, setPysparkAvailable] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
   const [indexingMsg, setIndexingMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +68,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    fetchHealth()
+      .then((h) => setPysparkAvailable(h.pyspark_available))
+      .catch(() => setPysparkAvailable(false));
     loadDatasets()
       .then((target) => loadOverview(target))
       .catch((err) => {
@@ -162,7 +166,9 @@ export function App() {
             {overview && (
               <span className="spark-pill">
                 <Cpu size={13} />
-                PySpark {overview.summary.spark_version} · {overview.summary.cores} cores
+                {pysparkAvailable
+                  ? `PySpark ${overview.summary.spark_version} · ${overview.summary.cores} cores`
+                  : `PySpark ${overview.summary.spark_version} Index · Serverless`}
               </span>
             )}
           </div>
@@ -214,7 +220,11 @@ export function App() {
             <OverviewCards summary={overview.summary} />
 
             <div style={{ display: activeTab === "lookup" ? "block" : "none" }}>
-              <UrlLookupConsole datasetId={datasetId} defaultUrls={defaultUrls} />
+              <UrlLookupConsole
+                datasetId={datasetId}
+                defaultUrls={defaultUrls}
+                pysparkAvailable={pysparkAvailable}
+              />
             </div>
             {activeTab === "timeline" && <TimelineInsights overview={overview} />}
             {activeTab === "topk" && <TrafficExplorer datasetId={datasetId} />}
@@ -223,6 +233,7 @@ export function App() {
                 datasetId={datasetId}
                 datasets={datasets}
                 latestBenchmark={overview.benchmark}
+                pysparkAvailable={pysparkAvailable}
                 onDatasetReady={handleDatasetReady}
               />
             )}
