@@ -1,12 +1,15 @@
 """FastAPI REST API and static frontend host for NASA Web Server Log Analysis."""
 
-from __future__ import annotations
-
 import re
+import sys
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
+
+_PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -74,7 +77,7 @@ class InspectLineRequest(BaseModel):
 
 class BenchmarkRequest(BaseModel):
     dataset_id: str = Field(default="sample")
-    lookup_urls: list[str] | None = None
+    lookup_urls: Optional[list[str]] = None
     top_k: int = Field(default=10, ge=3, le=50)
     rebuild_index: bool = Field(default=False)
 

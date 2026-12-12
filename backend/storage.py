@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from backend.config import DB_PATH, LOCAL_DATA_DIR
+from backend.config import BACKEND_ASSETS_DIR, DB_PATH, LOCAL_DATA_DIR
 
 _DB_LOCK = threading.RLock()
 _SEEDED_PATHS: set[Path] = set()
@@ -143,8 +143,15 @@ def seed_precomputed_datasets(db_path: Path = DB_PATH) -> None:
         for ds_id in ("full", "sample"):
             if ds_id in existing:
                 continue
-            snap = LOCAL_DATA_DIR / f"precomputed_{ds_id}.json.gz"
-            if not snap.exists():
+            snap = next(
+                (
+                    d / f"precomputed_{ds_id}.json.gz"
+                    for d in (BACKEND_ASSETS_DIR, LOCAL_DATA_DIR)
+                    if (d / f"precomputed_{ds_id}.json.gz").exists()
+                ),
+                None,
+            )
+            if snap is None:
                 continue
             with gzip.open(snap, "rt", encoding="utf-8") as fh:
                 payload = json.load(fh)

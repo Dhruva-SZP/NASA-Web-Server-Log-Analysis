@@ -12,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from backend.config import DB_PATH, LOCAL_DATA_DIR
+from backend.config import BACKEND_ASSETS_DIR, DB_PATH
 
 
 def export_dataset(dataset_id: str, host_limit: int = 1000) -> Path | None:
@@ -126,7 +126,8 @@ def export_dataset(dataset_id: str, host_limit: int = 1000) -> Path | None:
             "benchmark": benchmark,
         }
 
-        out_path = LOCAL_DATA_DIR / f"precomputed_{dataset_id}.json.gz"
+        BACKEND_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+        out_path = BACKEND_ASSETS_DIR / f"precomputed_{dataset_id}.json.gz"
         with gzip.open(out_path, "wt", encoding="utf-8") as fh:
             json.dump(payload, fh, separators=(",", ":"))
         return out_path

@@ -10,9 +10,14 @@ import tempfile
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+BACKEND_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 LOCAL_DATA_DIR = PROJECT_ROOT / "data"
 PARENT_DATA_DIR = PROJECT_ROOT.parent / "data"
-SAMPLE_LOG_PATH = LOCAL_DATA_DIR / "sample_nasa.log"
+SAMPLE_LOG_PATH = (
+    LOCAL_DATA_DIR / "sample_nasa.log"
+    if (LOCAL_DATA_DIR / "sample_nasa.log").exists()
+    else BACKEND_ASSETS_DIR / "sample_nasa.log"
+)
 
 IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
 PYSPARK_AVAILABLE = importlib.util.find_spec("pyspark") is not None
@@ -119,7 +124,10 @@ def get_available_datasets() -> list[dict]:
     datasets = []
     has_jul = _has_raw_nasa_file(NASA_FILES["jul95"])
     has_aug = _has_raw_nasa_file(NASA_FILES["aug95"])
-    has_precomputed_full = (LOCAL_DATA_DIR / "precomputed_full.json.gz").exists()
+    has_precomputed_full = any(
+        (d / "precomputed_full.json.gz").exists()
+        for d in (BACKEND_ASSETS_DIR, LOCAL_DATA_DIR)
+    )
 
     if (has_jul and has_aug) or has_precomputed_full:
         size_bytes = None
