@@ -20,7 +20,10 @@ SAMPLE_LOG_PATH = (
 )
 
 IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
-PYSPARK_AVAILABLE = importlib.util.find_spec("pyspark") is not None
+try:
+    PYSPARK_AVAILABLE = importlib.util.find_spec("pyspark") is not None
+except Exception:
+    PYSPARK_AVAILABLE = False
 
 
 def _resolve_runtime_dirs() -> tuple[Path, Path]:
