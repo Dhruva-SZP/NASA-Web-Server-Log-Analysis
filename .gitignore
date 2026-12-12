@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+artifacts/*.db
+artifacts/*.db-shm
+artifacts/*.db-wal
+artifacts/uploads/
+artifacts/notebook_charts/
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+.ipynb_checkpoints/
+data/NASA_access_log_*
